@@ -2,11 +2,12 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import type { DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { ArrowLeft, Check, Maximize, Minimize, Play, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, ListTree, Maximize, Minimize, Play, Plus, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import emptyArrow from "./assets/empty-arrow.svg";
 import emptyMascot from "./assets/empty-mascot.svg";
 import { NoteBlockEditor } from "./NoteBlockEditor";
+import { NOTE_OUTLINE_ID, NoteOutline } from "./NoteOutline";
 import { NoteBanner, NotePreview } from "./NotePreview";
 import { BLOCK_TYPES, STORAGE_KEY, blockLabel, createBlock, loadNotes, openNoteEntry, type BlockId, type NoteBlock } from "./notes";
 import "./learning-notes.css";
@@ -107,7 +108,7 @@ const EDITOR_MODES = [
   { value: "inline", label: "成品内编辑" },
 ] as const;
 
-export function LearningNotesEditor() {
+export function LearningNotesEditor({ standalone = false }: { standalone?: boolean }) {
   const [saved, setSaved] = useState(loadNotes);
   const [blocks, setBlocks] = useState(saved);
   const [mode, setMode] = useState<(typeof EDITOR_MODES)[number]["value"]>("split");
@@ -117,6 +118,9 @@ export function LearningNotesEditor() {
   const [notice, setNotice] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [revision, setRevision] = useState(0);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [outlineTarget, setOutlineTarget] = useState<string | null>(null);
+  const outlineToggle = useRef<HTMLButtonElement>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const confirmDialog = useRef<HTMLDialogElement>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -163,6 +167,13 @@ export function LearningNotesEditor() {
   }
 
   function save() {
+    const emptyWord = blocks.find(({ id }) => id === "words")?.entries.find(({ word }) => !word?.trim());
+    if (emptyWord) {
+      setCollapsed((current) => current.filter((id) => id !== "words"));
+      setNotice("请填写好词好句的文本");
+      openNoteEntry(emptyWord.id);
+      return;
+    }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(blocks));
       setSaved(blocks);
@@ -179,11 +190,26 @@ export function LearningNotesEditor() {
     } else {
       setBlocks(saved);
       setCollapsed([]);
+      setOutlineTarget(null);
       setRevision((current) => current + 1);
       setNotice("已恢复到上次保存的内容");
     }
     setMenu(null);
     confirmDialog.current?.close();
+  }
+
+  function navigateToNote(targetId: string) {
+    const target = document.getElementById(targetId);
+    if (!target) return;
+    setOutlineTarget(targetId);
+    setOutlineOpen(false);
+    closeMenu();
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({
+      block: "start",
+      inline: "nearest",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
   }
 
   function renderAdd(position: number, placement: "empty" | "between" | "end") {
@@ -192,12 +218,18 @@ export function LearningNotesEditor() {
 
   return (
     <main className="ln-workbench" data-full={full} onKeyDown={(event) => {
-      if (event.key === "Escape" && full && !previewDialog.current?.open && !confirmDialog.current?.open
-        && !event.currentTarget.querySelector("[popover]:popover-open")) setFull(false);
+      if (event.key !== "Escape" || previewDialog.current?.open || confirmDialog.current?.open
+        || event.currentTarget.querySelector("[popover]:popover-open")) return;
+      if (outlineOpen && outlineToggle.current?.getClientRects().length) {
+        setOutlineOpen(false);
+        outlineToggle.current.focus();
+      } else if (full) setFull(false);
     }}>
       <header className="ln-window-bar">
         <span className="ln-window-dots" aria-hidden="true"><i /><i /><i /></span>
-        <Link to="/" className="ln-back" title="返回 Demo 首页"><ArrowLeft size={16} />工作台</Link>
+        {standalone ? <span className="ln-back">工作台</span> : (
+          <Link to="/" className="ln-back" title="返回 Demo 首页"><ArrowLeft size={16} />工作台</Link>
+        )}
       </header>
 
       <div className="ln-workbench-main">
@@ -223,12 +255,21 @@ export function LearningNotesEditor() {
                 {EDITOR_MODES.map(({ value, label }) => (
                   <button type="button" key={value} aria-pressed={mode === value} onClick={() => {
                     closeMenu();
+                    setOutlineOpen(false);
                     setMode(value);
                   }}>{label}</button>
                 ))}
               </div>
             </div>
             <div className="ln-tool-actions">
+              {inline && (
+                <button ref={outlineToggle} type="button" className="ln-button ln-plain ln-outline-trigger" aria-expanded={outlineOpen}
+                  aria-controls={NOTE_OUTLINE_ID} onClick={() => {
+                    closeMenu();
+                    setOutlineOpen(!outlineOpen);
+                    if (!outlineOpen) requestAnimationFrame(() => document.getElementById(NOTE_OUTLINE_ID)?.focus({ preventScroll: true }));
+                  }}><ListTree size={16} aria-hidden="true" />目录</button>
+              )}
               <button type="button" className="ln-button ln-plain" onClick={() => {
                 setMenu(null);
                 previewDialog.current?.showModal();
@@ -246,6 +287,12 @@ export function LearningNotesEditor() {
           </header>
 
           <div className="ln-workspace" data-mode={mode}>
+            {inline && (
+              <>
+                {outlineOpen && <div className="ln-outline-scrim" aria-hidden="true" onPointerDown={() => setOutlineOpen(false)} />}
+                <NoteOutline blocks={blocks} open={outlineOpen} activeTarget={outlineTarget} onNavigate={navigateToNote} />
+              </>
+            )}
             <div className="ln-editor-pane" aria-label="笔记编辑区" key={revision}>
               <article className={inline ? "ln-note-canvas ln-note" : "ln-editor-structure"} aria-label={inline ? "今日笔记编辑区" : undefined}>
                 {inline && <NoteBanner />}

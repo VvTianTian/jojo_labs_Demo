@@ -9,6 +9,12 @@ export const BLOCK_TYPES = [
   { id: "school", label: "校内对标" },
 ] as const;
 
+export const CONTENT_BLOCK_TYPES = [
+  { id: "default", label: "默认" },
+  { id: "emphasis", label: "强调块" },
+  { id: "tip", label: "提示块" },
+] as const;
+
 export const LAYOUTS = [
   { id: "image-top", label: "上图下文", fields: ["photo", "text"] },
   { id: "text-top", label: "上文下图", fields: ["text", "photo"] },
@@ -20,12 +26,17 @@ export const LAYOUTS = [
 
 export type BlockId = (typeof BLOCK_TYPES)[number]["id"];
 export type LayoutId = (typeof LAYOUTS)[number]["id"];
+export type ContentBlockType = (typeof CONTENT_BLOCK_TYPES)[number]["id"];
 
 export interface NoteEntry {
   id: string;
+  layout?: LayoutId;
+  contentType?: ContentBlockType;
   richText?: RichTextDocument;
   word?: string;
   pinyin?: string;
+  autoPinyin?: boolean;
+  pinyinOverrides?: Record<number, string>;
   meaning?: string;
   example?: string;
   photo?: { requirement: string; source?: string; name?: string };
@@ -52,14 +63,7 @@ export const createEntry = (): NoteEntry => ({ id: crypto.randomUUID() });
 export function openNoteEntry(id: string) {
   requestAnimationFrame(() => {
     const entry = document.getElementById(`ln-entry-${id}`);
-    const vocabulary = entry?.querySelector<HTMLButtonElement>(".ln-vocabulary-trigger");
-    if (vocabulary) {
-      vocabulary.focus();
-      vocabulary.click();
-      return;
-    }
-    const editTarget = entry?.querySelector<HTMLElement>("[contenteditable]") ?? entry?.querySelector<HTMLElement>(".ln-photo-trigger");
-    editTarget?.focus();
+    entry?.querySelector<HTMLElement>("[data-note-entry-focus], [contenteditable], .ln-photo-trigger")?.focus();
   });
 }
 
@@ -101,6 +105,8 @@ export function loadNotes(): NoteBlock[] {
       wordLayout: LAYOUTS.find(({ id }) => id === block.wordLayout)?.id,
       entries: block.entries.map((entry) => ({
         ...entry,
+        layout: LAYOUTS.find(({ id }) => id === entry.layout)?.id,
+        contentType: CONTENT_BLOCK_TYPES.find(({ id }) => id === entry.contentType)?.id,
         richText: entry.richText && restoreRichText(entry.richText),
         photo: entry.photo && {
           ...entry.photo,
