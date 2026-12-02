@@ -4,20 +4,18 @@ import type { DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { ArrowLeft, Check, ListTree, Maximize, Minimize, Play, Plus, X } from "lucide-react";
 import { Link } from "react-router-dom";
-import emptyArrow from "./assets/empty-arrow.svg";
-import emptyMascot from "./assets/empty-mascot.svg";
 import { NoteBlockEditor } from "./NoteBlockEditor";
 import { NOTE_OUTLINE_ID, NoteOutline } from "./NoteOutline";
 import { NoteBanner, NotePreview } from "./NotePreview";
-import { BLOCK_TYPES, STORAGE_KEY, blockLabel, createBlock, loadNotes, openNoteEntry, type BlockId, type NoteBlock } from "./notes";
+import { availableBlocks, englishExample, isEnglishCard, type NoteKind, STORAGE_KEY, blockLabel, createBlock, loadNotes, openNoteEntry, type BlockId, type NoteBlock } from "./notes";
 import "./learning-notes.css";
 
-function AddBlock({ blocks, position, open, placement, inline, onOpen, onClose, onAdd }: {
+function AddBlock({ blocks, position, open, placement, kind, onOpen, onClose, onAdd }: {
   blocks: NoteBlock[];
   position: number;
   open: boolean;
   placement: "empty" | "between" | "end";
-  inline: boolean;
+  kind: NoteKind;
   onOpen: (position: number) => void;
   onClose: () => void;
   onAdd: (position: number, ids: BlockId[]) => void;
@@ -29,21 +27,20 @@ function AddBlock({ blocks, position, open, placement, inline, onOpen, onClose, 
   const [opensUp, setOpensUp] = useState(false);
   const used = new Set(blocks.map(({ id }) => id));
   const menuId = `ln-add-options-${position}`;
-  const inlineSeam = inline && placement !== "empty";
-  const buttonLabel = inline ? "新增板块" : "添加板块";
+  const inlineSeam = placement === "between";
+  const buttonLabel = inlineSeam || placement === "empty" ? "新增板块" : "添加板块";
 
   useEffect(() => {
     if (!open) return;
-    if (inline) menu.current?.showPopover({ source: trigger.current ?? undefined });
-    else menu.current?.scrollIntoView({ block: "nearest" });
+    menu.current?.showPopover({ source: trigger.current ?? undefined });
     const firstOption = menu.current?.querySelector<HTMLElement>("input:not(:disabled)");
-    (firstOption ?? (inline ? menu.current : null))?.focus({ preventScroll: true });
+    (firstOption ?? menu.current)?.focus({ preventScroll: true });
     function outside(event: PointerEvent) {
       if (event.target instanceof Node && !root.current?.contains(event.target)) onClose();
     }
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [inline, open, onClose]);
+  }, [open, onClose]);
 
   function closeAndRestoreFocus() {
     onClose();
@@ -55,8 +52,8 @@ function AddBlock({ blocks, position, open, placement, inline, onOpen, onClose, 
       if (event.pointerType === "touch" && event.target === event.currentTarget) trigger.current?.focus({ preventScroll: true });
     } : undefined}>
       <button ref={trigger} type="button"
-        className={inlineSeam ? "ln-button ln-small ln-inline-block-add" : placement === "between" ? "ln-insert" : "ln-button ln-add-button"}
-        aria-label={placement === "between" ? `在第${position}个板块后插入` : buttonLabel}
+        className={inlineSeam ? "ln-button ln-inline-block-add" : "ln-button ln-add-button"}
+        aria-label={placement === "between" ? `在第${position}个板块后新增板块` : buttonLabel}
         title={placement === "between" ? "在此处插入板块" : undefined}
         aria-expanded={open} aria-controls={open ? menuId : undefined}
         onClick={() => {
@@ -69,16 +66,16 @@ function AddBlock({ blocks, position, open, placement, inline, onOpen, onClose, 
             onOpen(position);
           }
         }}>
-        <Plus size={14} />
-        {(inline || placement !== "between") && buttonLabel}
+        <Plus size={placement === "end" ? 16 : 14} aria-hidden="true" />
+        {buttonLabel}
       </button>
       {open && (
-        <div className={inline ? "ln-floating-panel ln-inline-add-menu" : "ln-add-menu"} popover={inline ? "manual" : undefined} ref={menu} id={menuId} role="group" aria-label="选择学习笔记板块" tabIndex={inline ? -1 : undefined} onKeyDown={(event) => {
+        <div className="ln-floating-panel ln-inline-add-menu" popover="manual" ref={menu} id={menuId} role="group" aria-label="选择学习笔记板块" tabIndex={-1} onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.stopPropagation();
           closeAndRestoreFocus();
         }}>
-          {BLOCK_TYPES.map(({ id, label }) => {
+          {availableBlocks(kind).map(({ id, label }) => {
             const added = used.has(id);
             return (
               <label key={id} className="ln-add-option" data-added={added}>
@@ -103,16 +100,26 @@ function AddBlock({ blocks, position, open, placement, inline, onOpen, onClose, 
 }
 
 type Confirmation = { kind: "reset" } | { kind: "delete"; id: BlockId };
-const EDITOR_MODES = [
-  { value: "split", label: "左编右览" },
-  { value: "inline", label: "成品内编辑" },
+const NOTE_TABS = [
+  { value: "general", label: "通用笔记" },
+  { value: "english", label: "英语笔记" },
 ] as const;
 
-export function LearningNotesEditor({ standalone = false }: { standalone?: boolean }) {
-  const [saved, setSaved] = useState(loadNotes);
-  const [blocks, setBlocks] = useState(saved);
-  const [mode, setMode] = useState<(typeof EDITOR_MODES)[number]["value"]>("split");
-  const [collapsed, setCollapsed] = useState<BlockId[]>([]);
+export function LearningNotesEditor({ standalone = false, initialNotes, audioDemo = false }: { standalone?: boolean; audioDemo?: boolean; initialNotes?: NoteBlock[] }) {
+  const baseKey = audioDemo ? `${STORAGE_KEY}:audio-demo` : standalone ? `${STORAGE_KEY}:standalone` : STORAGE_KEY;
+  const [kind, setKind] = useState<NoteKind>(audioDemo ? "english" : "general");
+  const storageKey = kind === "general" ? baseKey : `${baseKey}:english`;
+  const [savedNotes, setSavedNotes] = useState(() => ({
+    general: loadNotes(baseKey, initialNotes),
+    english: loadNotes(`${baseKey}:english`, audioDemo ? englishExample() : [], "english"),
+  }));
+  const [drafts, setDrafts] = useState(savedNotes);
+  const saved = savedNotes[kind];
+  const draft = drafts[kind];
+  const { blocks, banner } = draft;
+  function setBlocks(update: (current: NoteBlock[]) => NoteBlock[]) {
+    setDrafts((current) => ({ ...current, [kind]: { ...current[kind], blocks: update(current[kind].blocks) } }));
+  }
   const [menu, setMenu] = useState<number | null>(null);
   const [full, setFull] = useState(false);
   const [notice, setNotice] = useState("");
@@ -128,8 +135,15 @@ export function LearningNotesEditor({ standalone = false }: { standalone?: boole
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, scrollBehavior: "auto" }),
   );
-  const dirty = blocks !== saved && JSON.stringify(blocks) !== JSON.stringify(saved);
-  const inline = mode === "inline";
+  const dirty = draft !== saved && JSON.stringify(draft) !== JSON.stringify(saved);
+  function selectTab(value: NoteKind) {
+    if (value === kind) return;
+    closeMenu();
+    setOutlineOpen(false);
+    setOutlineTarget(null);
+    setNotice("");
+    setKind(value);
+  }
 
   useEffect(() => {
     if (confirmation) confirmDialog.current?.showModal();
@@ -148,8 +162,7 @@ export function LearningNotesEditor({ standalone = false }: { standalone?: boole
       return [...current.slice(0, position), ...newBlocks, ...current.slice(position)];
     });
     setMenu(null);
-    if (inline && candidates[0]?.entries[0]) openNoteEntry(candidates[0].entries[0].id);
-    else requestAnimationFrame(() => document.getElementById(`ln-block-toggle-${ids[0]}`)?.focus());
+    if (candidates[0]?.entries[0]) openNoteEntry(candidates[0].entries[0].id);
   }
 
   function updateBlock(id: BlockId, update: (block: NoteBlock) => NoteBlock) {
@@ -167,16 +180,18 @@ export function LearningNotesEditor({ standalone = false }: { standalone?: boole
   }
 
   function save() {
-    const emptyWord = blocks.find(({ id }) => id === "words")?.entries.find(({ word }) => !word?.trim());
-    if (emptyWord) {
-      setCollapsed((current) => current.filter((id) => id !== "words"));
-      setNotice("请填写好词好句的文本");
-      openNoteEntry(emptyWord.id);
-      return;
+    for (const block of blocks) {
+      if (block.id !== "words" && !isEnglishCard(block.id)) continue;
+      const empty = block.entries.find((entry) => !entry.word?.trim());
+      if (empty) {
+        setNotice(`请填写${blockLabel(block.id)}的${isEnglishCard(block.id) ? "英文" : "文本"}`);
+        openNoteEntry(empty.id);
+        return;
+      }
     }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(blocks));
-      setSaved(blocks);
+      localStorage.setItem(storageKey, JSON.stringify(draft));
+      setSavedNotes((current) => ({ ...current, [kind]: draft }));
       setNotice("已保存到当前浏览器");
     } catch {
       setNotice("保存失败，浏览器无法写入草稿。");
@@ -186,10 +201,8 @@ export function LearningNotesEditor({ standalone = false }: { standalone?: boole
   function confirm() {
     if (confirmation?.kind === "delete") {
       setBlocks((current) => current.filter(({ id }) => id !== confirmation.id));
-      setCollapsed((current) => current.filter((id) => id !== confirmation.id));
     } else {
-      setBlocks(saved);
-      setCollapsed([]);
+      setDrafts((current) => ({ ...current, [kind]: saved }));
       setOutlineTarget(null);
       setRevision((current) => current + 1);
       setNotice("已恢复到上次保存的内容");
@@ -213,7 +226,7 @@ export function LearningNotesEditor({ standalone = false }: { standalone?: boole
   }
 
   function renderAdd(position: number, placement: "empty" | "between" | "end") {
-    return <AddBlock blocks={blocks} position={position} placement={placement} inline={inline} open={menu === position} onOpen={setMenu} onClose={closeMenu} onAdd={addBlocks} />;
+    return <AddBlock blocks={blocks} position={position} placement={placement} kind={kind} open={menu === position} onOpen={setMenu} onClose={closeMenu} onAdd={addBlocks} />;
   }
 
   return (
@@ -251,25 +264,27 @@ export function LearningNotesEditor({ standalone = false }: { standalone?: boole
           <header className="ln-tool-bar">
             <div className="ln-tool-heading">
               <h1 id="ln-tool-title">学习笔记工具</h1>
-              <div className="ln-mode-switch" role="group" aria-label="编辑模式">
-                {EDITOR_MODES.map(({ value, label }) => (
-                  <button type="button" key={value} aria-pressed={mode === value} onClick={() => {
-                    closeMenu();
-                    setOutlineOpen(false);
-                    setMode(value);
-                  }}>{label}</button>
+              <div className="ln-mode-switch" role="tablist" aria-label="笔记类型">
+                {NOTE_TABS.map(({ value, label }) => (
+                  <button type="button" key={value} role="tab" id={`ln-tab-${value}`} aria-controls="ln-note-panel"
+                    aria-selected={kind === value} tabIndex={kind === value ? 0 : -1} onClick={() => selectTab(value)}
+                    onKeyDown={(event) => {
+                      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                      event.preventDefault();
+                      const next = event.key === "Home" ? "general" : event.key === "End" ? "english" : kind === "general" ? "english" : "general";
+                      selectTab(next);
+                      document.getElementById(`ln-tab-${next}`)?.focus();
+                    }}>{label}</button>
                 ))}
               </div>
             </div>
             <div className="ln-tool-actions">
-              {inline && (
                 <button ref={outlineToggle} type="button" className="ln-button ln-plain ln-outline-trigger" aria-expanded={outlineOpen}
                   aria-controls={NOTE_OUTLINE_ID} onClick={() => {
                     closeMenu();
                     setOutlineOpen(!outlineOpen);
                     if (!outlineOpen) requestAnimationFrame(() => document.getElementById(NOTE_OUTLINE_ID)?.focus({ preventScroll: true }));
                   }}><ListTree size={16} aria-hidden="true" />目录</button>
-              )}
               <button type="button" className="ln-button ln-plain" onClick={() => {
                 setMenu(null);
                 previewDialog.current?.showModal();
@@ -286,39 +301,29 @@ export function LearningNotesEditor({ standalone = false }: { standalone?: boole
             </div>
           </header>
 
-          <div className="ln-workspace" data-mode={mode}>
-            {inline && (
-              <>
-                {outlineOpen && <div className="ln-outline-scrim" aria-hidden="true" onPointerDown={() => setOutlineOpen(false)} />}
-                <NoteOutline blocks={blocks} open={outlineOpen} activeTarget={outlineTarget} onNavigate={navigateToNote} />
-              </>
-            )}
-            <div className="ln-editor-pane" aria-label="笔记编辑区" key={revision}>
-              <article className={inline ? "ln-note-canvas ln-note" : "ln-editor-structure"} aria-label={inline ? "今日笔记编辑区" : undefined}>
-                {inline && <NoteBanner />}
+          <div className="ln-workspace" data-mode="inline" id="ln-note-panel" role="tabpanel" aria-labelledby={`ln-tab-${kind}`}>
+            {outlineOpen && <div className="ln-outline-scrim" aria-hidden="true" onPointerDown={() => setOutlineOpen(false)} />}
+            <NoteOutline key={kind} blocks={blocks} open={outlineOpen} activeTarget={outlineTarget} onNavigate={navigateToNote} />
+            <div className="ln-editor-pane" aria-label="笔记编辑区" key={`${kind}-${revision}`}>
+              <article className="ln-note-canvas ln-note" data-kind={kind} aria-label="今日笔记编辑区">
+                <NoteBanner kind={kind} banner={banner} onChange={(field, value) => {
+                  setDrafts((current) => ({
+                    ...current,
+                    [kind]: { ...current[kind], banner: { ...current[kind].banner, [field]: value } },
+                  }));
+                }} />
                 <div className="ln-note-editor-body">
                   {blocks.length === 0 ? (
                     <div className="ln-empty">
                       {renderAdd(0, "empty")}
-                      {!inline && (
-                        <div className="ln-empty-message">
-                          <div className="ln-empty-illustration">
-                            <img className="ln-empty-arrow" src={emptyArrow} alt="" />
-                            <img src={emptyMascot} alt="" width={100} height={100} />
-                          </div>
-                          <p>添加第一个笔记板块</p>
-                          <small>点击左上角「添加板块」，开始编写学习笔记</small>
-                        </div>
-                      )}
                     </div>
                   ) : (
                     <DndContext id="ln-block-order" sensors={sensors} collisionDetection={closestCenter} onDragEnd={reorderBlocks}>
                       <SortableContext items={blocks.map(({ id }) => id)} strategy={verticalListSortingStrategy}>
                         {blocks.map((block, index) => (
                           <Fragment key={block.id}>
-                            <NoteBlockEditor block={block} index={index} collapsed={collapsed.includes(block.id)} inline={inline}
+                            <NoteBlockEditor block={block} index={index}
                               onChange={(update) => updateBlock(block.id, update)}
-                              onToggle={() => setCollapsed((current) => current.includes(block.id) ? current.filter((id) => id !== block.id) : [...current, block.id])}
                               onRemove={() => setConfirmation({ kind: "delete", id: block.id })}
                             />
                             {index < blocks.length - 1 && renderAdd(index + 1, "between")}
@@ -331,23 +336,18 @@ export function LearningNotesEditor({ standalone = false }: { standalone?: boole
                 </div>
               </article>
             </div>
-            {!inline && (
-              <aside className="ln-preview-pane" aria-label="手机预览区">
-                <div className="ln-phone" tabIndex={0}><NotePreview blocks={blocks} /></div>
-              </aside>
-            )}
           </div>
         </section>
       </div>
 
-      <dialog ref={previewDialog} className="ln-dialog ln-preview-dialog" aria-labelledby="ln-preview-title" onClick={(event) => {
+      <dialog ref={previewDialog} className="ln-dialog ln-preview-dialog" data-kind={kind} aria-labelledby="ln-preview-title" onClick={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}>
         <div className="ln-dialog-header">
           <h2 id="ln-preview-title">今日笔记预览</h2>
           <button type="button" className="ln-icon-button" aria-label="关闭预览" onClick={() => previewDialog.current?.close()}><X size={19} /></button>
         </div>
-        <div className="ln-dialog-preview"><div className="ln-phone" tabIndex={0}><NotePreview blocks={blocks} /></div></div>
+        <div className="ln-dialog-preview"><div className="ln-phone" tabIndex={0}><NotePreview blocks={blocks} banner={banner} kind={kind} /></div></div>
       </dialog>
 
       <dialog ref={confirmDialog} className="ln-dialog ln-confirm-dialog" aria-labelledby="ln-confirm-title" onClose={() => setConfirmation(null)}>

@@ -23,6 +23,7 @@ function AnalyticsTracker() {
 }
 
 function App() {
+  const audioDemo = new URLSearchParams(useLocation().search).get("demo") === "audio";
   return (
     <>
       <AnalyticsTracker />
@@ -35,7 +36,7 @@ function App() {
         <Route path="/animation-book" element={<AnimationBookEditor />} />
         <Route path="/learning-notes" element={(
           <Suspense fallback={<p role="status">正在加载学习笔记…</p>}>
-            <LearningNotesEditor />
+            <LearningNotesEditor key={String(audioDemo)} audioDemo={audioDemo} />
           </Suspense>
         )} />
       </Routes>

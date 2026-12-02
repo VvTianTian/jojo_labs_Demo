@@ -13,7 +13,7 @@ export const demos: DemoConfig[] = [
   {
     id: "learning-notes",
     name: "学习笔记编辑器",
-    description: "分块编写学习笔记，同步预览学生端的「今日笔记」",
+    description: "在成品中编辑通用笔记和英语笔记，预览学生端的「今日笔记」",
     path: "/learning-notes",
     icon: NotebookPen,
     color: "brand",

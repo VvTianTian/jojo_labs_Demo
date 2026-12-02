@@ -1,13 +1,47 @@
 import type { RichTextDocument } from "../animation-book/types";
 
-export const BLOCK_TYPES = [
-  { id: "method", label: "协作方法" },
+import familyImage from "./assets/english-family.png";
+import whoImage from "./assets/english-who.png";
+import youImage from "./assets/english-you.png";
+
+const GENERAL_BLOCK_TYPES = [
+  { id: "method", label: "写作方法" },
   { id: "story", label: "故事回顾" },
   { id: "knowledge", label: "文常积累" },
   { id: "words", label: "好词好句" },
   { id: "reflection", label: "课后输出" },
   { id: "school", label: "校内对标" },
 ] as const;
+
+const ENGLISH_BLOCK_TYPES = [
+  { id: "word-card", label: "单词卡" },
+  { id: "sentence-card", label: "句型卡" },
+  { id: "activity", label: "互动小任务" },
+] as const;
+
+const BLOCK_TYPES = [...GENERAL_BLOCK_TYPES, ...ENGLISH_BLOCK_TYPES];
+export type NoteKind = "general" | "english";
+
+export function availableBlocks(kind: NoteKind) {
+  return kind === "general" ? GENERAL_BLOCK_TYPES : [
+    ...ENGLISH_BLOCK_TYPES,
+    ...GENERAL_BLOCK_TYPES.filter(({ id }) => id !== "words"),
+  ];
+}
+
+export function isEnglishCard(id: BlockId): id is "word-card" | "sentence-card" {
+  return id === "word-card" || id === "sentence-card";
+}
+
+const sampleImages: Record<string, string> = {
+  "sample:family": familyImage,
+  "sample:who": whoImage,
+  "sample:you": youImage,
+};
+
+export function photoUrl(source: string) {
+  return Object.hasOwn(sampleImages, source) ? sampleImages[source] : source;
+}
 
 export const CONTENT_BLOCK_TYPES = [
   { id: "default", label: "默认" },
@@ -28,7 +62,14 @@ export type BlockId = (typeof BLOCK_TYPES)[number]["id"];
 export type LayoutId = (typeof LAYOUTS)[number]["id"];
 export type ContentBlockType = (typeof CONTENT_BLOCK_TYPES)[number]["id"];
 
+export interface AudioRequirement {
+  script: string;
+  scriptEdited?: boolean;
+  supplement?: RichTextDocument;
+}
+
 export interface NoteEntry {
+  audio?: AudioRequirement;
   id: string;
   layout?: LayoutId;
   contentType?: ContentBlockType;
@@ -56,6 +97,12 @@ export const STORAGE_KEY = "web-test:learning-notes:1";
 
 export const blockLabel = (id: BlockId) => BLOCK_TYPES.find((block) => block.id === id)!.label;
 
+export function sectionTitle(id: BlockId) {
+  if (id === "word-card") return "核心词汇";
+  if (id === "sentence-card") return "核心句型";
+  return blockLabel(id);
+}
+
 export const layoutFields = (id: LayoutId) => LAYOUTS.find((layout) => layout.id === id)!.fields;
 
 export const createEntry = (): NoteEntry => ({ id: crypto.randomUUID() });
@@ -63,7 +110,9 @@ export const createEntry = (): NoteEntry => ({ id: crypto.randomUUID() });
 export function openNoteEntry(id: string) {
   requestAnimationFrame(() => {
     const entry = document.getElementById(`ln-entry-${id}`);
-    entry?.querySelector<HTMLElement>("[data-note-entry-focus], [contenteditable], .ln-photo-trigger")?.focus();
+    const field = entry?.querySelector<HTMLElement>("[data-note-entry-focus]")
+      ?? entry?.querySelector<HTMLElement>("[contenteditable], .ln-photo-trigger");
+    field?.focus();
   });
 }
 
@@ -74,6 +123,30 @@ export const createBlock = (id: BlockId): NoteBlock => ({
   report: false,
   entries: [createEntry()],
 });
+
+export function englishExample(): NoteBlock[] {
+  const words = createBlock("word-card");
+  words.entries = [
+    ["family", "家庭", "family"],
+    ["happy", "开心的", "family"],
+    ["who", "谁", "who"],
+    ["you", "你", "you"],
+  ].map(([word, meaning, picture]) => ({
+    ...createEntry(), word, meaning, photo: { source: `sample:${picture}`, requirement: "", name: word },
+  }));
+  const sentence = createBlock("sentence-card");
+  sentence.entries = [{ ...createEntry(), word: "I am happy.", meaning: "我很开心。" }];
+  const activity = createBlock("activity");
+  const lines = [
+    "小朋友，今天掌握了心情词语 happy（开心的），快给爸爸妈妈大声表达开心的心情吧。",
+    "我很开心！I am happy！",
+  ];
+  activity.entries = [{ ...createEntry(), richText: {
+    text: lines.join("\n"),
+    html: lines.map((line) => `<p>${line.replace(/I am happy！|happy/g, '<span style="color:#ff6400">$&</span>')}</p>`).join(""),
+  } }];
+  return [words, sentence, activity];
+}
 
 const textTags = new Set(["b", "strong", "i", "em", "u", "br", "div", "p", "span", "font"]);
 const colorPattern = /^(#[\da-f]{3,8}|rgba?\([\d., %]+\))$/i;
@@ -92,12 +165,32 @@ function restoreRichText(value: RichTextDocument): RichTextDocument {
   return { html: parsed.body.innerHTML, text: parsed.body.textContent?.trim() ?? "" };
 }
 
-export function loadNotes(): NoteBlock[] {
+export type BannerText = { context: string; lesson: string };
+export type NoteDraft = { banner: BannerText; blocks: NoteBlock[] };
+
+export function loadNotes(storageKey = STORAGE_KEY, initialNotes: NoteBlock[] = [], kind: NoteKind = "general"): NoteDraft {
+  const defaults: NoteDraft = {
+    banner: {
+      context: "二十四单元  第二周 精读：《成语里的科学》",
+      lesson: kind === "english" ? "WEEK3  DAY 1" : "《庄子成语：庖丁解牛》",
+    },
+    blocks: initialNotes,
+  };
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
-    if (!Array.isArray(stored)) return [];
-    const knownIds = new Set<BlockId>(BLOCK_TYPES.map(({ id }) => id));
-    return stored.filter((block: NoteBlock) => {
+    const value = localStorage.getItem(storageKey);
+    if (value === null) return defaults;
+    const stored: unknown = JSON.parse(value);
+    const document = stored && typeof stored === "object" && "blocks" in stored ? stored : null;
+    const blocks = document ? document.blocks : stored;
+    if (!Array.isArray(blocks)) return defaults;
+    const fields = document && "banner" in document ? document.banner : null;
+    const banner = { ...defaults.banner };
+    if (fields && typeof fields === "object") {
+      if ("context" in fields && typeof fields.context === "string") banner.context = fields.context;
+      if ("lesson" in fields && typeof fields.lesson === "string") banner.lesson = fields.lesson;
+    }
+    const knownIds = new Set<BlockId>(availableBlocks(kind).map(({ id }) => id));
+    const restored = blocks.filter((block: NoteBlock) => {
       if (!block || !knownIds.delete(block.id) || !Array.isArray(block.entries)) return false;
       return LAYOUTS.some(({ id }) => id === block.layout);
     }).map((block: NoteBlock) => ({
@@ -108,15 +201,23 @@ export function loadNotes(): NoteBlock[] {
         layout: LAYOUTS.find(({ id }) => id === entry.layout)?.id,
         contentType: CONTENT_BLOCK_TYPES.find(({ id }) => id === entry.contentType)?.id,
         richText: entry.richText && restoreRichText(entry.richText),
+        audio: typeof entry.audio?.script === "string" ? {
+          script: block.id === "word-card" && !entry.audio.scriptEdited && !entry.audio.script
+            ? entry.word?.trim() ?? ""
+            : entry.audio.script,
+          scriptEdited: entry.audio.scriptEdited === true || undefined,
+          supplement: typeof entry.audio.supplement?.html === "string" ? restoreRichText(entry.audio.supplement) : undefined,
+        } : undefined,
         photo: entry.photo && {
           ...entry.photo,
-          source: /^data:image\/jpeg;base64,[\da-z+/=]+$/i.test(entry.photo.source ?? "")
+          source: Object.hasOwn(sampleImages, entry.photo.source ?? "") || /^data:image\/jpeg;base64,[\da-z+/=]+$/i.test(entry.photo.source ?? "")
             ? entry.photo.source
             : undefined,
         },
       })),
     }));
+    return { banner, blocks: restored };
   } catch {
-    return [];
+    return defaults;
   }
 }

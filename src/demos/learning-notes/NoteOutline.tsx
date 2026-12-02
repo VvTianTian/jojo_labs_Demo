@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { blockLabel, layoutFields, type BlockId, type NoteBlock, type NoteEntry } from "./notes";
+import { blockLabel, isEnglishCard, layoutFields, sectionTitle, type BlockId, type NoteBlock, type NoteEntry } from "./notes";
 
 export const NOTE_OUTLINE_ID = "ln-note-outline";
 
 function entrySummary(block: NoteBlock, entry: NoteEntry) {
+  if (isEnglishCard(block.id)) return entry.word?.trim() || `空${blockLabel(block.id)}`;
   if (block.id === "words") return entry.word?.replace(/\s+/g, " ").trim() || "空词条";
 
   const text = entry.richText?.text.replace(/\s+/g, " ").trim();
@@ -30,7 +31,7 @@ export function NoteOutline({ blocks, open, activeTarget, onNavigate }: {
         <ol className="ln-outline-sections" role="list">
           {blocks.map((block, index) => {
             const number = index + 1;
-            const label = blockLabel(block.id);
+            const label = sectionTitle(block.id);
             const target = `ln-section-${block.id}`;
             const childrenId = `ln-outline-entries-${block.id}`;
             const expanded = !collapsed.includes(block.id);
