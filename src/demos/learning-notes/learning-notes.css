@@ -572,8 +572,18 @@
   border-radius: 7px;
   box-shadow: 0 2px 7px rgb(28 49 61 / 12%);
 }
-.ln-inline-header-actions { top: 0; z-index: 4; }
-.ln-inline-header-actions > .ln-icon-button { border-left: 1px solid var(--ln-line); }
+.ln-inline-header-actions {
+  top: 0;
+  z-index: 4;
+  gap: 4px;
+  padding: 4px;
+  border-color: #f5f8fa;
+  border-radius: 8px;
+  box-shadow: 0 4px 8px rgb(0 0 0 / 10%);
+}
+.ln-inline-header-actions > .ln-icon-button { width: 16px; height: 16px; color: #5d6468; }
+.ln-inline-header-actions > .ln-remove { order: 1; }
+.ln-inline-header-actions::after { content: ""; width: 1px; height: 16px; background: var(--ln-line); }
 .ln-note-canvas .ln-entry { display: block; padding: 8px; border: 0; border-radius: var(--radius-button, 10px); }
 .ln-note-canvas .ln-entry:is(:hover, :focus-within) {
   outline: 1px solid var(--color-brand-300, #3bf);
