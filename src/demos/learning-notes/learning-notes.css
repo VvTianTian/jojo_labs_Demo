@@ -537,7 +537,7 @@
 .ln-outline-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ln-note-canvas.ln-note {
   --ln-reading-size: 14px;
-  width: min(100%, 560px);
+  width: min(100%, 616px);
   margin-inline: auto;
   box-shadow: 0 0 0 1px var(--ln-line);
 }
@@ -1008,7 +1008,6 @@
 .ln-note[data-kind="english"] .ln-note-title span:last-child { background: linear-gradient(transparent 68%, #ffeb6b 68% 90%, transparent 90%); }
 .ln-note[data-kind="english"] .ln-add[data-inline-seam="true"] { height: 20px; }
 .ln-note[data-kind="english"] .ab-rich-text-preview { font-size: 14px; line-height: 1.5; }
-.ln-note[data-kind="english"] .ln-entry-text .ab-rich-text-surface { padding: 0; }
 .ln-note[data-kind="english"] .ln-entry { padding: 0; }
 
 .ln-card-list, .ln-note-canvas [data-section="word-card"] .ln-block-body { display: grid; align-items: start; gap: 10px 8px; }
@@ -1112,5 +1111,3 @@
 .ln-note-canvas [data-section="word-card"] .ln-block-body {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 236px), 1fr));
 }
-.ln-entry[data-card="word-card"] { width: 100%; max-width: 252px; }
-.ln-entry[data-card="sentence-card"] { width: 100%; max-width: 512px; }
