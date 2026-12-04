@@ -14,8 +14,8 @@ const GENERAL_BLOCK_TYPES = [
 ] as const;
 
 const ENGLISH_BLOCK_TYPES = [
-  { id: "word-card", label: "单词卡" },
-  { id: "sentence-card", label: "句型卡" },
+  { id: "word-card", label: "核心词汇" },
+  { id: "sentence-card", label: "核心句型" },
   { id: "activity", label: "互动小任务" },
 ] as const;
 
@@ -97,11 +97,7 @@ export const STORAGE_KEY = "web-test:learning-notes:1";
 
 export const blockLabel = (id: BlockId) => BLOCK_TYPES.find((block) => block.id === id)!.label;
 
-export function sectionTitle(id: BlockId) {
-  if (id === "word-card") return "核心词汇";
-  if (id === "sentence-card") return "核心句型";
-  return blockLabel(id);
-}
+export const sectionTitle = blockLabel;
 
 export const layoutFields = (id: LayoutId) => LAYOUTS.find((layout) => layout.id === id)!.fields;
 
