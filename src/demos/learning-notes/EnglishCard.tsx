@@ -1,6 +1,7 @@
 import { Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { AudioRequirementEditor } from "./AudioRequirementEditor";
+import { AudioRequirementEditor, type AudioUploadOptions } from "./AudioRequirementEditor";
+import { NoteAudioPlayer } from "./NoteMedia";
 import { photoUrl, type NoteEntry } from "./notes";
 
 interface CardProps {
@@ -8,10 +9,11 @@ interface CardProps {
   entry: NoteEntry;
   label: string;
   photoEditor?: ReactNode;
+  audioUpload?: AudioUploadOptions;
   onEdit?: (changes: Partial<Pick<NoteEntry, "word" | "meaning" | "photo" | "audio">>) => void;
 }
 
-export function EnglishCard({ type, entry, label, photoEditor, onEdit }: CardProps) {
+export function EnglishCard({ type, entry, label, photoEditor, audioUpload, onEdit }: CardProps) {
   const root = useRef<HTMLDivElement>(null);
   const sentence = type === "sentence-card";
   const english = entry.word?.trim() ?? "";
@@ -25,7 +27,7 @@ export function EnglishCard({ type, entry, label, photoEditor, onEdit }: CardPro
     }
   }, [entry]);
 
-  if (!onEdit && !english) return null;
+  if (!onEdit && !audioUpload && !english) return null;
 
   function focusField(selector: string) {
     nextFocus.current = selector;
@@ -51,7 +53,7 @@ export function EnglishCard({ type, entry, label, photoEditor, onEdit }: CardPro
   const photo = !sentence && (photoEditor ?? (entry.photo?.source &&
     <img className="ln-card-photo" src={photoUrl(entry.photo.source)} alt={entry.photo.name || english} />));
   return (
-    <div ref={root} className="ln-english-card" data-type={type} data-editing={onEdit ? true : undefined}>
+    <div ref={root} className="ln-english-card" data-type={type} data-editing={onEdit ? true : undefined} data-production={Boolean(audioUpload) || undefined}>
       {photo}
       <div className="ln-card-copy">
         {field("word")}
@@ -65,11 +67,11 @@ export function EnglishCard({ type, entry, label, photoEditor, onEdit }: CardPro
           </div>
         ) : entry.meaning?.trim() && field("meaning")}
       </div>
-      {onEdit && entry.audio && <AudioRequirementEditor label={label} english={sentence ? english : undefined}
-        value={entry.audio} onChange={(audio) => {
+      {entry.audio && (onEdit || audioUpload ? <AudioRequirementEditor label={label} english={sentence ? english : undefined}
+        value={entry.audio} upload={audioUpload} onChange={onEdit && ((audio) => {
           onEdit({ audio });
           if (!audio) focusField("[data-add-audio]");
-        }} />}
+        })} /> : entry.audio.file && <NoteAudioPlayer file={entry.audio.file} label={english} />)}
       {onEdit && (canAddMeaning || canAddPhoto || !entry.audio) && (
         <div className="ln-vocabulary-add-fields ln-card-add-fields" role="group" aria-label={`${label}的可选字段`}>
           {canAddMeaning && (
@@ -81,7 +83,7 @@ export function EnglishCard({ type, entry, label, photoEditor, onEdit }: CardPro
           {canAddPhoto && (
             <button type="button" className="ln-button" aria-label={`添加${label}配图`} onClick={() => {
               onEdit({ photo: { requirement: "" } });
-              focusField(".ln-photo-trigger");
+              focusField(".ln-photo-requirement-input");
             }}><Plus size={14} aria-hidden="true" />配图</button>
           )}
           {!entry.audio && <button type="button" className="ln-button" data-add-audio aria-label={`添加${label}音频需求`} onClick={() => {

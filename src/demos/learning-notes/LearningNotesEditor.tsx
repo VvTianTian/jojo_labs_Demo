@@ -7,7 +7,8 @@ import { Link } from "react-router-dom";
 import { NoteBlockEditor } from "./NoteBlockEditor";
 import { NOTE_OUTLINE_ID, NoteOutline } from "./NoteOutline";
 import { NoteBanner, NotePreview } from "./NotePreview";
-import { availableBlocks, englishExample, isEnglishCard, type NoteKind, STORAGE_KEY, blockLabel, createBlock, loadNotes, openNoteEntry, type BlockId, type NoteBlock } from "./notes";
+import { readNoteDraft, saveNoteDraft } from "./noteStorage";
+import { availableBlocks, englishExample, isEnglishCard, NOTE_LESSON_ID, type NoteDraft, type NoteKind, STORAGE_KEY, blockLabel, createBlock, loadNotes, openNoteEntry, type BlockId, type NoteBlock } from "./notes";
 import "./learning-notes.css";
 
 function AddBlock({ blocks, position, open, placement, kind, onOpen, onClose, onAdd }: {
@@ -104,15 +105,44 @@ const NOTE_TABS = [
   { value: "general", label: "通用笔记" },
   { value: "english", label: "英语笔记" },
 ] as const;
+const NOTE_ROLES = [
+  { value: "research", label: "教研" },
+  { value: "production", label: "制作" },
+] as const;
+type NoteRole = (typeof NOTE_ROLES)[number]["value"];
+type NoteDrafts = Record<NoteKind, NoteDraft>;
 
 export function LearningNotesEditor({ standalone = false, initialNotes, audioDemo = false }: { standalone?: boolean; audioDemo?: boolean; initialNotes?: NoteBlock[] }) {
   const baseKey = audioDemo ? `${STORAGE_KEY}:audio-demo` : standalone ? `${STORAGE_KEY}:standalone` : STORAGE_KEY;
+  const [loaded, setLoaded] = useState<NoteDrafts>();
+  useEffect(() => {
+    let active = true;
+    const englishKey = `${baseKey}:english`;
+    Promise.all([readNoteDraft(baseKey).catch(() => undefined), readNoteDraft(englishKey).catch(() => undefined)])
+      .then(([general, english]) => {
+        if (active) setLoaded({
+          general: loadNotes(baseKey, initialNotes, "general", general),
+          english: loadNotes(englishKey, audioDemo ? englishExample() : [], "english", english),
+        });
+      });
+    return () => { active = false; };
+  }, [baseKey, initialNotes, audioDemo]);
+
+  return loaded ? <LearningNotesWorkbench standalone={standalone} audioDemo={audioDemo} baseKey={baseKey} initialDrafts={loaded} />
+    : <p role="status">正在加载学习笔记…</p>;
+}
+
+function LearningNotesWorkbench({ standalone, audioDemo, baseKey, initialDrafts }: {
+  standalone: boolean;
+  audioDemo: boolean;
+  baseKey: string;
+  initialDrafts: NoteDrafts;
+}) {
   const [kind, setKind] = useState<NoteKind>(audioDemo ? "english" : "general");
+  const [role, setRole] = useState<NoteRole>("research");
+  const research = role === "research";
   const storageKey = kind === "general" ? baseKey : `${baseKey}:english`;
-  const [savedNotes, setSavedNotes] = useState(() => ({
-    general: loadNotes(baseKey, initialNotes),
-    english: loadNotes(`${baseKey}:english`, audioDemo ? englishExample() : [], "english"),
-  }));
+  const [savedNotes, setSavedNotes] = useState(initialDrafts);
   const [drafts, setDrafts] = useState(savedNotes);
   const saved = savedNotes[kind];
   const draft = drafts[kind];
@@ -127,6 +157,7 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
   const [revision, setRevision] = useState(0);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [outlineTarget, setOutlineTarget] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const outlineToggle = useRef<HTMLButtonElement>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const confirmDialog = useRef<HTMLDialogElement>(null);
@@ -135,7 +166,10 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, scrollBehavior: "auto" }),
   );
-  const dirty = draft !== saved && JSON.stringify(draft) !== JSON.stringify(saved);
+  const dirty = draft !== saved && (JSON.stringify(draft) !== JSON.stringify(saved)
+    || blocks.some((block, index) => block.entries.some((entry, entryIndex) => (
+      entry.audio?.file !== saved.blocks[index]?.entries[entryIndex]?.audio?.file
+    ))));
   function selectTab(value: NoteKind) {
     if (value === kind) return;
     closeMenu();
@@ -170,7 +204,7 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
   }
 
   function reorderBlocks({ active, over }: DragEndEvent) {
-    if (!over || active.id === over.id) return;
+    if (!research || !over || active.id === over.id) return;
     setBlocks((current) => {
       const from = current.findIndex(({ id }) => id === active.id);
       const to = current.findIndex(({ id }) => id === over.id);
@@ -179,22 +213,27 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
     setMenu(null);
   }
 
-  function save() {
-    for (const block of blocks) {
-      if (block.id !== "words" && !isEnglishCard(block.id)) continue;
-      const empty = block.entries.find((entry) => !entry.word?.trim());
-      if (empty) {
-        setNotice(`请填写${blockLabel(block.id)}的${isEnglishCard(block.id) ? "英文" : "文本"}`);
-        openNoteEntry(empty.id);
-        return;
+  async function save() {
+    if (research) {
+      for (const block of blocks) {
+        if (block.id !== "words" && !isEnglishCard(block.id)) continue;
+        const empty = block.entries.find((entry) => !entry.word?.trim());
+        if (empty) {
+          setNotice(`请填写${blockLabel(block.id)}的${isEnglishCard(block.id) ? "英文" : "文本"}`);
+          openNoteEntry(empty.id);
+          return;
+        }
       }
     }
+    setSaving(true);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(draft));
+      await saveNoteDraft(storageKey, draft);
       setSavedNotes((current) => ({ ...current, [kind]: draft }));
       setNotice("已保存到当前浏览器");
     } catch {
       setNotice("保存失败，浏览器无法写入草稿。");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -230,7 +269,7 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
   }
 
   return (
-    <main className="ln-workbench" data-full={full} onKeyDown={(event) => {
+    <main className="ln-workbench" data-full={full} data-role={role} onKeyDown={(event) => {
       if (event.key !== "Escape" || previewDialog.current?.open || confirmDialog.current?.open
         || event.currentTarget.querySelector("[popover]:popover-open")) return;
       if (outlineOpen && outlineToggle.current?.getClientRects().length) {
@@ -243,6 +282,14 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
         {standalone ? <span className="ln-back">工作台</span> : (
           <Link to="/" className="ln-back" title="返回 Demo 首页"><ArrowLeft size={16} />工作台</Link>
         )}
+        <div className="ln-mode-switch ln-role-switch" role="group" aria-label="工作角色">
+          {NOTE_ROLES.map(({ value, label }) => (
+            <button key={value} type="button" aria-pressed={role === value} onClick={() => {
+              closeMenu();
+              setRole(value);
+            }}>{label}</button>
+          ))}
+        </div>
       </header>
 
       <div className="ln-workbench-main">
@@ -250,7 +297,7 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
           <div className="ln-task-heading">
             <span className="ln-task-tag ln-task-tag--type">产</span>
             <span className="ln-task-tag ln-task-tag--status">进行中</span>
-            <span className="ln-task-tag ln-task-tag--number">LS_105189</span>
+            <span className="ln-task-tag ln-task-tag--number">{NOTE_LESSON_ID}</span>
             <h2>庄子成语：庖丁解牛</h2>
             <span className="ln-task-description">读一读 · 学习笔记需求</span>
           </div>
@@ -295,8 +342,8 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
                 setFull((current) => !current);
               }}>{full ? <Minimize size={16} /> : <Maximize size={16} />}{full ? "退出全屏" : "全屏"}</button>
               <div className="ln-save-actions">
-                <button type="button" className="ln-button" disabled={!dirty} onClick={() => setConfirmation({ kind: "reset" })}>取消</button>
-                <button type="button" className="ln-button ln-primary" onClick={save}>保存</button>
+                <button type="button" className="ln-button" disabled={!dirty || saving} onClick={() => setConfirmation({ kind: "reset" })}>取消</button>
+                <button type="button" className="ln-button ln-primary" disabled={saving} onClick={save}>{saving ? "保存中…" : "保存"}</button>
               </div>
             </div>
           </header>
@@ -306,31 +353,31 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
             <NoteOutline key={kind} blocks={blocks} open={outlineOpen} activeTarget={outlineTarget} onNavigate={navigateToNote} />
             <div className="ln-editor-pane" aria-label="笔记编辑区" key={`${kind}-${revision}`}>
               <article className="ln-note-canvas ln-note" data-kind={kind} aria-label="今日笔记编辑区">
-                <NoteBanner kind={kind} banner={banner} onChange={(field, value) => {
+                <NoteBanner kind={kind} banner={banner} onChange={research ? (field, value) => {
                   setDrafts((current) => ({
                     ...current,
                     [kind]: { ...current[kind], banner: { ...current[kind].banner, [field]: value } },
                   }));
-                }} />
+                } : undefined} />
                 <div className="ln-note-editor-body">
                   {blocks.length === 0 ? (
                     <div className="ln-empty">
-                      {renderAdd(0, "empty")}
+                      {research ? renderAdd(0, "empty") : <p className="ln-production-empty">当前笔记暂无板块</p>}
                     </div>
                   ) : (
                     <DndContext id="ln-block-order" sensors={sensors} collisionDetection={closestCenter} onDragEnd={reorderBlocks}>
                       <SortableContext items={blocks.map(({ id }) => id)} strategy={verticalListSortingStrategy}>
                         {blocks.map((block, index) => (
-                          <Fragment key={block.id}>
-                            <NoteBlockEditor block={block} index={index}
+                          <Fragment key={`${role}-${block.id}`}>
+                            <NoteBlockEditor block={block} index={index} kind={kind} research={research}
                               onChange={(update) => updateBlock(block.id, update)}
                               onRemove={() => setConfirmation({ kind: "delete", id: block.id })}
                             />
-                            {index < blocks.length - 1 && renderAdd(index + 1, "between")}
+                            {research && index < blocks.length - 1 && renderAdd(index + 1, "between")}
                           </Fragment>
                         ))}
                       </SortableContext>
-                      {renderAdd(blocks.length, "end")}
+                      {research && renderAdd(blocks.length, "end")}
                     </DndContext>
                   )}
                 </div>
@@ -340,7 +387,8 @@ export function LearningNotesEditor({ standalone = false, initialNotes, audioDem
         </section>
       </div>
 
-      <dialog ref={previewDialog} className="ln-dialog ln-preview-dialog" data-kind={kind} aria-labelledby="ln-preview-title" onClick={(event) => {
+      <dialog ref={previewDialog} className="ln-dialog ln-preview-dialog" data-kind={kind} aria-labelledby="ln-preview-title"
+        onClose={(event) => event.currentTarget.querySelectorAll("audio").forEach((audio) => audio.pause())} onClick={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}>
         <div className="ln-dialog-header">

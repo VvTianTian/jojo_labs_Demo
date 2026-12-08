@@ -1,18 +1,17 @@
-import { useEffect, useId, useRef, useState } from "react";
-import type { ChangeEvent, ComponentPropsWithRef } from "react";
+import { useId, useRef, useState } from "react";
+import type { ComponentPropsWithRef } from "react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import type { DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, rectSortingStrategy, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Check, ChevronDown, Ellipsis, ImagePlus, Plus, Trash2, X } from "lucide-react";
-import { RequirementRichText } from "../animation-book/components/RequirementRichText";
-import { compressImage } from "../picture-book-editor/utils/imageCompress";
+import { Check, ChevronDown, Ellipsis, Plus, Trash2, X } from "lucide-react";
+import { RequirementRichText, RichTextPreview } from "../animation-book/components/RequirementRichText";
 import dragIcon from "./assets/drag-handle.svg";
 import inlineDragIcon from "./assets/inline-drag-handle.svg";
-import photoPlaceholder from "./assets/photo-placeholder.svg";
 import { EnglishCard } from "./EnglishCard";
-import { NoteHeading, NotePhoto, Vocabulary, VocabularyLine, VocabularyWord } from "./NotePreview";
-import { blockLabel, CONTENT_BLOCK_TYPES, createEntry, EMPTY_RICH_TEXT, isEnglishCard, sectionTitle, layoutFields, LAYOUTS, openNoteEntry, type ContentBlockType, type LayoutId, type NoteBlock, type NoteEntry } from "./notes";
+import { NotePhotoField } from "./NotePhotoField";
+import { NoteHeading, Vocabulary, VocabularyLine, VocabularyWord } from "./NotePreview";
+import { blockLabel, CONTENT_BLOCK_TYPES, createEntry, EMPTY_RICH_TEXT, isEnglishCard, sectionTitle, layoutFields, LAYOUTS, NOTE_LESSON_ID, openNoteEntry, type ContentBlockType, type LayoutId, type NoteBlock, type NoteEntry, type NoteKind } from "./notes";
 import { hasPinyin, updateVocabularySyllable, updateVocabularyText, vocabularyCharacters, vocabularyLabels } from "./vocabulary";
 
 function useNoteSortSensors() {
@@ -69,93 +68,6 @@ function EntryLayoutPicker({ value, label, onChange }: {
   );
 }
 
-function PhotoField({ photo, label, vocabulary, onChange, onRemove }: {
-  photo: NonNullable<NoteEntry["photo"]>;
-  label: string;
-  vocabulary?: boolean;
-  onChange: (change: Partial<NonNullable<NoteEntry["photo"]>>) => void;
-  onRemove?: () => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  const uploadVersion = useRef(0);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState("");
-  const [requirementOpen, setRequirementOpen] = useState(true);
-  const requirementId = useId();
-
-  useEffect(() => () => { uploadVersion.current += 1; }, []);
-
-  async function upload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    uploadVersion.current += 1;
-    const version = uploadVersion.current;
-    setUploading(true);
-    setError("");
-    try {
-      const source = await compressImage(file);
-      if (uploadVersion.current === version) onChange({ source, name: file.name });
-    } catch {
-      if (uploadVersion.current === version) setError("图片读取失败，请重新选择。");
-    } finally {
-      if (uploadVersion.current === version) setUploading(false);
-    }
-  }
-
-  function removePhoto() {
-    uploadVersion.current += 1;
-    setUploading(false);
-    setError("");
-    if (onRemove) onRemove();
-    else onChange({ source: undefined, name: undefined });
-  }
-
-  const requirement = <input aria-label={`${label}图片需求`} value={photo.requirement} placeholder="请输入内容" onChange={(event) => onChange({ requirement: event.target.value })} />;
-  const fileInput = <input ref={input} type="file" hidden aria-label={`${label}上传配图`} accept="image/png,image/jpeg,image/webp,image/gif" onChange={upload} />;
-  const uploadLabel = photo.source ? "更换配图" : "上传配图";
-  const openFilePicker = () => input.current?.click();
-
-  return (
-    <div className="ln-inline-photo-card" role="group" aria-label={`${label}配图`}>
-      <div className="ln-inline-photo-stage">
-        <span className="ln-inline-photo-tag">图片</span>
-        {photo.source && !vocabulary ? (
-          <>
-            <NotePhoto photo={photo} />
-            <div className="ln-inline-photo-actions ln-hover-action">
-              <button type="button" className="ln-button ln-small ln-photo-trigger" disabled={uploading} onClick={openFilePicker}>
-                <ImagePlus size={13} />{uploading ? "读取中" : uploadLabel}
-              </button>
-              <button type="button" className="ln-icon-button ln-remove" aria-label={`移除${label}配图`} title="移除配图" onClick={removePhoto}><X size={15} /></button>
-            </div>
-          </>
-        ) : (
-          <button className={photo.source ? "ln-inline-photo-image ln-photo-trigger" : "ln-inline-photo-placeholder ln-photo-trigger"}
-            type="button" aria-label={uploadLabel} title={uploadLabel} disabled={uploading} onClick={openFilePicker}>
-            {photo.source ? <NotePhoto photo={photo} /> : <img src={photoPlaceholder} alt="" />}
-            {uploading && <span role="status">读取中</span>}
-          </button>
-        )}
-      </div>
-      {vocabulary && (
-        <button type="button" className="ln-icon-button ln-inline-photo-remove" aria-label={`移除${label}配图`} title="移除配图" onClick={removePhoto}>
-          <X size={12} aria-hidden="true" />
-        </button>
-      )}
-      <div className="ln-inline-photo-requirement">
-        <button type="button" className="ln-inline-photo-disclosure" aria-expanded={requirementOpen} aria-controls={requirementId} onClick={() => setRequirementOpen((open) => !open)}>
-          需求<ChevronDown size={11} aria-hidden="true" />
-        </button>
-        <div id={requirementId} hidden={!requirementOpen}>{requirement}</div>
-      </div>
-      {fileInput}
-      {error && <p role="alert" className="ln-error">{error}</p>}
-    </div>
-  );
-
-}
-
 const copyFields = ["meaning", "example"] as const;
 const optionalFields = ["pinyin", ...copyFields, "photo"] as const;
 type OptionalField = (typeof optionalFields)[number];
@@ -194,7 +106,7 @@ function InlineVocabulary({ entry, title, onChange }: {
     });
     focusControl(field === "pinyin"
       ? units.some(({ isHan }) => isHan) ? "[data-pinyin-index]" : "[data-note-entry-focus]"
-      : `[data-vocabulary-field="${field}"] :is(textarea, .ln-photo-trigger)`);
+      : `[data-vocabulary-field="${field}"] :is(textarea, .ln-photo-requirement-input)`);
   }
 
   function removeField(field: OptionalField) {
@@ -304,7 +216,7 @@ function InlineVocabulary({ entry, title, onChange }: {
         </VocabularyLine>
       )) : undefined} photoSlot={entry.photo && (
         <div data-vocabulary-field="photo">
-          <PhotoField photo={entry.photo} label={title} vocabulary
+          <NotePhotoField photo={entry.photo} label={title}
             onChange={(change) => onChange((current) => current.photo ? { ...current, photo: { ...current.photo, ...change } } : current)}
             onRemove={() => removeField("photo")} />
         </div>
@@ -366,30 +278,35 @@ function ContentTypePicker({ value, label, onChange }: {
   );
 }
 
-function EntryEditor({ entry, index, block, onChange, onRemove, onInsertAfter }: {
+function EntryEditor({ entry, index, block, kind, research, onChange, onRemove, onInsertAfter }: {
   entry: NoteEntry;
   index: number;
   block: NoteBlock;
+  kind: NoteKind;
+  research: boolean;
   onChange: (update: (entry: NoteEntry) => NoteEntry) => void;
   onRemove: () => void;
   onInsertAfter: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: entry.id });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: entry.id, disabled: !research });
   const isWord = block.id === "words";
   const cardType = isEnglishCard(block.id) ? block.id : undefined;
   const isStandard = !cardType && !isWord;
   const entryName = isStandard ? "内容块" : blockLabel(block.id);
   const title = `${entryName} ${index + 1}`;
   const entryLabel = `${blockLabel(block.id)} ${title}`;
-  const dragHandle = block.entries.length > 1 && (
+  const mediaName = `${NOTE_LESSON_ID}_${kind === "english" ? "英语" : "通用"}_${blockLabel(block.id)}_${String(index + 1).padStart(2, "0")}`;
+  const dragHandle = research && block.entries.length > 1 && (
     <DragHandle ref={setActivatorNodeRef} label={`排序${title}`} {...attributes} {...listeners} inlineEntry className="ln-hover-action" />
   );
   const layout = entry.layout ?? block.layout;
   const fields = layoutFields(layout);
   const photoField = (
-    <PhotoField key="photo" photo={entry.photo ?? { requirement: "" }} label={title} vocabulary={Boolean(cardType)} onChange={(change) => onChange((current) => ({
-      ...current, photo: { requirement: "", ...current.photo, ...change },
-    }))} onRemove={cardType ? () => onChange((current) => ({ ...current, photo: undefined })) : undefined} />
+    <NotePhotoField key="photo" photo={entry.photo ?? { requirement: "" }} label={title}
+      suggestedName={research ? undefined : mediaName}
+      onChange={(change) => onChange((current) => ({
+        ...current, photo: { requirement: "", ...current.photo, ...change },
+      }))} onRemove={cardType ? () => onChange((current) => ({ ...current, photo: undefined })) : undefined} />
   );
   const contentType = entry.contentType ?? "default";
 
@@ -400,7 +317,7 @@ function EntryEditor({ entry, index, block, onChange, onRemove, onInsertAfter }:
       }
     }}>
       {dragHandle}
-      <div className="ln-entry-header ln-hover-action">
+      {research && <div className="ln-entry-header ln-hover-action">
         <span>{title}</span>
         <div className="ln-entry-actions">
           {isStandard && <EntryLayoutPicker value={layout} label={entryLabel} onChange={(value) => {
@@ -411,36 +328,49 @@ function EntryEditor({ entry, index, block, onChange, onRemove, onInsertAfter }:
           }} />}
           <button type="button" className="ln-icon-button ln-remove" aria-label={`删除${title}`} title={isWord ? "删除词条" : `删除${title}`} onClick={onRemove}><X size={16} /></button>
         </div>
-      </div>
+      </div>}
       {cardType ? (
         <EnglishCard type={cardType} entry={entry} label={title} photoEditor={entry.photo && photoField}
-          onEdit={(changes) => onChange((current) => ({ ...current, ...changes }))} />
+          onEdit={research ? (changes) => onChange((current) => ({ ...current, ...changes })) : undefined}
+          audioUpload={research ? undefined : {
+            suggestedName: `${mediaName}_音频`,
+            onFileChange: (file) => onChange((current) => current.audio
+              ? { ...current, audio: { ...current.audio, file } } : current),
+          }} />
       ) : isWord ? (
-        <InlineVocabulary entry={entry} title={title} onChange={onChange} />
+        research ? <InlineVocabulary entry={entry} title={title} onChange={onChange} /> : (
+          <div className="ln-inline-vocabulary">
+            <Vocabulary entry={entry} photoSlot={entry.photo && photoField} />
+          </div>
+        )
       ) : (
         <div className="ln-entry-layout ln-content-layout" data-layout={layout} data-paired={fields.length === 2} data-content-type={contentType}>
           {fields.map((field) => field === "photo" ? photoField : (
             <div className="ln-field ln-entry-text" key={field}>
               <span className="ln-field-label">富文本</span>
-              <RequirementRichText basicToolbar value={entry.richText ?? EMPTY_RICH_TEXT} placeholder="请输入文本内容" fieldLabel={`${entryLabel} 富文本`} onChange={(richText) => onChange((current) => ({ ...current, richText }))} />
+              {research ? <RequirementRichText basicToolbar value={entry.richText ?? EMPTY_RICH_TEXT} placeholder="请输入文本内容"
+                fieldLabel={`${entryLabel} 富文本`} onChange={(richText) => onChange((current) => ({ ...current, richText }))} />
+                : entry.richText && <RichTextPreview value={entry.richText} />}
             </div>
           ))}
         </div>
       )}
-      <button type="button" className="ln-button ln-inline-entry-add ln-hover-action" aria-label={`在${title}后新增${entryName}`} onClick={onInsertAfter}>
+      {research && <button type="button" className="ln-button ln-inline-entry-add ln-hover-action" aria-label={`在${title}后新增${entryName}`} onClick={onInsertAfter}>
         <Plus size={14} aria-hidden="true" />{isStandard ? "添加内容块" : entryName}
-      </button>
+      </button>}
     </div>
   );
 }
 
-export function NoteBlockEditor({ block, index, onChange, onRemove }: {
+export function NoteBlockEditor({ block, index, kind, research, onChange, onRemove }: {
   block: NoteBlock;
   index: number;
+  kind: NoteKind;
+  research: boolean;
   onChange: (update: (block: NoteBlock) => NoteBlock) => void;
   onRemove: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: block.id });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: block.id, disabled: !research });
   const sensors = useNoteSortSensors();
   const label = blockLabel(block.id);
   const isWord = block.id === "words";
@@ -459,7 +389,7 @@ export function NoteBlockEditor({ block, index, onChange, onRemove }: {
   );
 
   function reorderEntries({ active, over }: DragEndEvent) {
-    if (!over || active.id === over.id) return;
+    if (!research || !over || active.id === over.id) return;
     onChange((current) => {
       const from = current.entries.findIndex(({ id }) => id === active.id);
       const to = current.entries.findIndex(({ id }) => id === over.id);
@@ -489,25 +419,25 @@ export function NoteBlockEditor({ block, index, onChange, onRemove }: {
   return (
     <section className="ln-block" ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} data-dragging={isDragging} data-section={block.id} aria-label={label}>
       <div className="ln-block-header">
-        <DragHandle ref={setActivatorNodeRef} label={`排序${label}`} {...attributes} {...listeners} />
+        {research && <DragHandle ref={setActivatorNodeRef} label={`排序${label}`} {...attributes} {...listeners} />}
         <h2>
           <span className="ln-note-title" id={`ln-section-${block.id}`} tabIndex={0} onPointerDown={(event) => {
             if (event.pointerType === "touch") event.currentTarget.focus({ preventScroll: true });
           }}><NoteHeading index={index} label={sectionTitle(block.id)} /></span>
         </h2>
-        <div className="ln-inline-header-actions ln-hover-action">
+        {research && <div className="ln-inline-header-actions ln-hover-action">
           <button type="button" className="ln-icon-button" aria-label={`${label}更多操作`} title="更多操作" popoverTarget={`ln-options-${block.id}`}><Ellipsis size={16} /></button>
           <div className="ln-floating-panel ln-inline-options-panel" id={`ln-options-${block.id}`} popover="auto">
             {destinations}
           </div>
           <button type="button" className="ln-icon-button ln-remove" aria-label={`删除${label}板块`} title={`删除${label}板块`} onClick={onRemove}><Trash2 size={16} aria-hidden="true" /></button>
-        </div>
+        </div>}
       </div>
       <div className="ln-block-body" id={`ln-block-${block.id}`}>
         <DndContext id={`ln-entries-${block.id}`} sensors={sensors} collisionDetection={closestCenter} onDragEnd={reorderEntries}>
           <SortableContext items={block.entries.map((entry) => entry.id)} strategy={block.id === "word-card" ? rectSortingStrategy : verticalListSortingStrategy}>
             {block.entries.map((entry, entryIndex) => (
-              <EntryEditor key={entry.id} entry={entry} index={entryIndex} block={block} onInsertAfter={() => insertEntry(entry.id)}
+              <EntryEditor key={entry.id} entry={entry} index={entryIndex} block={block} kind={kind} research={research} onInsertAfter={() => insertEntry(entry.id)}
                 onChange={(update) => onChange((current) => ({
                   ...current,
                   entries: current.entries.map((item) => item.id === entry.id ? update(item) : item),
@@ -520,7 +450,7 @@ export function NoteBlockEditor({ block, index, onChange, onRemove }: {
             ))}
           </SortableContext>
         </DndContext>
-        {block.entries.length === 0 && (
+        {research && block.entries.length === 0 && (
           <button type="button" className={special ? "ln-button ln-plain ln-add-vocabulary" : "ln-button ln-add-entry"} onClick={() => insertEntry()}>
             <Plus size={14} />{special ? `新增${label}` : "新增内容块"}
           </button>

@@ -81,7 +81,7 @@ export function Vocabulary({ entry, wordSlot, copySlot, photoSlot }: {
   copySlot?: ReactNode;
   photoSlot?: ReactNode;
 }) {
-  if (!wordSlot && !entry.word?.trim()) return null;
+  if (!wordSlot && !photoSlot && !entry.word?.trim()) return null;
 
   const photo = photoSlot ?? (entry.photo?.source ? <NotePhoto photo={entry.photo} /> : null);
   const copy = copySlot ?? (entry.meaning?.trim() || entry.example?.trim() ? (

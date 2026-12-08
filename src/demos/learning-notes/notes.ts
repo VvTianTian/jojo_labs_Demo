@@ -66,6 +66,7 @@ export interface AudioRequirement {
   script: string;
   scriptEdited?: boolean;
   supplement?: RichTextDocument;
+  file?: File;
 }
 
 export interface NoteEntry {
@@ -93,6 +94,7 @@ export interface NoteBlock {
 }
 
 export const EMPTY_RICH_TEXT: RichTextDocument = { html: "", text: "" };
+export const NOTE_LESSON_ID = "LS_105189";
 export const STORAGE_KEY = "web-test:learning-notes:1";
 
 export const blockLabel = (id: BlockId) => BLOCK_TYPES.find((block) => block.id === id)!.label;
@@ -107,7 +109,7 @@ export function openNoteEntry(id: string) {
   requestAnimationFrame(() => {
     const entry = document.getElementById(`ln-entry-${id}`);
     const field = entry?.querySelector<HTMLElement>("[data-note-entry-focus]")
-      ?? entry?.querySelector<HTMLElement>("[contenteditable], .ln-photo-trigger");
+      ?? entry?.querySelector<HTMLElement>("[contenteditable], .ln-photo-requirement-input");
     field?.focus();
   });
 }
@@ -130,8 +132,14 @@ export function englishExample(): NoteBlock[] {
   ].map(([word, meaning, picture]) => ({
     ...createEntry(), word, meaning, photo: { source: `sample:${picture}`, requirement: "", name: word },
   }));
+  words.entries[0].photo = { requirement: "画一家人，爸爸妈妈抱着两个娃娃" };
+  words.entries[0].audio = {
+    script: "Family",
+    scriptEdited: true,
+    supplement: { html: "<p>叫叫音色，读慢一点</p>", text: "叫叫音色，读慢一点" },
+  };
   const sentence = createBlock("sentence-card");
-  sentence.entries = [{ ...createEntry(), word: "I am happy.", meaning: "我很开心。" }];
+  sentence.entries = [{ ...createEntry(), word: "I am happy.", meaning: "我很开心。", audio: { script: "I am happy." } }];
   const activity = createBlock("activity");
   const lines = [
     "小朋友，今天掌握了心情词语 happy（开心的），快给爸爸妈妈大声表达开心的心情吧。",
@@ -164,7 +172,7 @@ function restoreRichText(value: RichTextDocument): RichTextDocument {
 export type BannerText = { context: string; lesson: string };
 export type NoteDraft = { banner: BannerText; blocks: NoteBlock[] };
 
-export function loadNotes(storageKey = STORAGE_KEY, initialNotes: NoteBlock[] = [], kind: NoteKind = "general"): NoteDraft {
+export function loadNotes(storageKey: string, initialNotes: NoteBlock[] = [], kind: NoteKind = "general", persisted?: unknown): NoteDraft {
   const defaults: NoteDraft = {
     banner: {
       context: "二十四单元  第二周 精读：《成语里的科学》",
@@ -173,9 +181,7 @@ export function loadNotes(storageKey = STORAGE_KEY, initialNotes: NoteBlock[] = 
     blocks: initialNotes,
   };
   try {
-    const value = localStorage.getItem(storageKey);
-    if (value === null) return defaults;
-    const stored: unknown = JSON.parse(value);
+    const stored: unknown = persisted ?? JSON.parse(localStorage.getItem(storageKey) ?? "null");
     const document = stored && typeof stored === "object" && "blocks" in stored ? stored : null;
     const blocks = document ? document.blocks : stored;
     if (!Array.isArray(blocks)) return defaults;
@@ -203,6 +209,7 @@ export function loadNotes(storageKey = STORAGE_KEY, initialNotes: NoteBlock[] = 
             : entry.audio.script,
           scriptEdited: entry.audio.scriptEdited === true || undefined,
           supplement: typeof entry.audio.supplement?.html === "string" ? restoreRichText(entry.audio.supplement) : undefined,
+          file: entry.audio.file instanceof File ? entry.audio.file : undefined,
         } : undefined,
         photo: entry.photo && {
           ...entry.photo,
